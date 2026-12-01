@@ -9,6 +9,7 @@ import sqlite3
 from typing import Any
 
 from app.seed import SEED_ROWS
+from app.timerange import time_ranges_overlap
 
 
 class Store:
@@ -95,7 +96,11 @@ class Store:
     def check_venue_availability(
         self, venue_name: str, time_slot: str, exclude_slot_id: int | None = None
     ) -> tuple[bool, str]:
-        """校验场地可用性：检查指定时段内是否有其他已确认场次占用。"""
+        """校验场地可用性：检查指定时段内是否有其他已确认场次占用。
+
+        时段按区间重叠判定：日期级预留覆盖整个自然日，同日具体时分
+        与部分时段都会与之重叠；不同日期的同名场地申请互不影响。
+        """
         venues = self.cross_read("venue_plan")
         venue = next(
             (v for v in venues if v.get("场地名称") == venue_name), None
@@ -108,10 +113,10 @@ class Store:
         match_slots = self.cross_read("match_slot")
         conflicts = [
             m for m in match_slots
-            if (m.get("比赛时间") or "").strip() == time_slot.strip()
-            and m.get("status") == "已确认"
+            if m.get("status") == "已确认"
             and (m.get("场地名称") or "").strip() == venue_name.strip()
             and (exclude_slot_id is None or m["id"] != exclude_slot_id)
+            and time_ranges_overlap(m.get("比赛时间"), time_slot)
         ]
         if conflicts:
             conflict_ids = [str(m["id"]) for m in conflicts]
@@ -144,10 +149,10 @@ class Store:
         match_slots = self.cross_read("match_slot")
         conflicts = [
             m for m in match_slots
-            if (m.get("比赛时间") or "").strip() == time_slot.strip()
-            and m.get("status") == "已确认"
+            if m.get("status") == "已确认"
             and (m.get("裁判安排") or "").strip() == referee_name.strip()
             and (exclude_slot_id is None or m["id"] != exclude_slot_id)
+            and time_ranges_overlap(m.get("比赛时间"), time_slot)
         ]
         if conflicts:
             return False, f"裁判「{referee_name}」在时段「{time_slot}」已有其他场次安排"
@@ -187,14 +192,18 @@ class Store:
         return True, "名册已审核"
 
     def find_slots_by_time(self, venue_id: int | None, time_str: str) -> list[dict[str, Any]]:
-        """按场地和时间段查找所有场次记录，用于冲突检测。"""
+        """按场地和时间段查找所有场次记录，用于冲突检测。
+
+        时间段按区间重叠匹配：日期级查询能命中同日具体时分的场次，
+        既有的日期格式查询保持可用。
+        """
         if not time_str:
             return []
         match_slots = self.cross_read("match_slot")
         results = []
         for m in match_slots:
             m_time = (m.get("比赛时间") or "").strip()
-            if m_time != time_str.strip():
+            if not time_ranges_overlap(m_time, time_str):
                 continue
             if venue_id is not None:
                 venues = self.cross_read("venue_plan")

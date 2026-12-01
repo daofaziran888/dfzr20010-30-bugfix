@@ -77,7 +77,8 @@ class BaseModuleService:
         """子类可覆盖：创建后的跨模块联动操作。"""
         pass
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(self, entry_id: int, action: str,
+                   remark: str | None = None) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
             return self._run_action(entry_id, action)
 
